@@ -22,10 +22,7 @@ use {
 #[cfg(windows)] use {
     std::{
         ffi::c_void,
-        mem::{
-            self,
-            MaybeUninit,
-        },
+        mem::MaybeUninit,
         os::windows::io::AsRawHandle as _,
     },
     wheel::traits::IoResultExt as _,
@@ -225,7 +222,7 @@ async fn get_file_id(file: &File) -> wheel::Result<FileId> {
             HANDLE(file.as_raw_handle() as isize),
             FileIdInfo,
             file_id_info.as_mut_ptr() as *mut c_void,
-            mem::size_of::<FILE_ID_INFO>().try_into().unwrap(),
+            size_of::<FILE_ID_INFO>().try_into().unwrap(),
         ).map_err(io::Error::from).at_unknown()?; //TODO get path from file
     }
     // SAFETY: file_id_info is initialized by GetFileInformationByHandleEx

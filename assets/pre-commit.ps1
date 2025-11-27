@@ -1,12 +1,11 @@
-function ThrowOnNativeFailure {
-    if (-not $?)
-    {
-        throw 'Native Failure'
-    }
+cargo check
+if (-not $?)
+{
+    throw 'Native Failure'
 }
 
-cargo check
-ThrowOnNativeFailure
-
-wsl cargo check
-ThrowOnNativeFailure
+wsl -d ubuntu-m2 /home/fenhl/.cargo/bin/cargo check
+if (-not $?)
+{
+    throw 'Native Failure'
+}
