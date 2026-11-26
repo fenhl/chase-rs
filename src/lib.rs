@@ -8,7 +8,6 @@ use {
     },
     tokio::{
         io::{
-            self,
             AsyncBufReadExt as _,
             AsyncSeekExt as _,
             BufReader,
@@ -16,7 +15,10 @@ use {
         sync::mpsc,
         time::sleep,
     },
-    wheel::fs::File,
+    wheel::{
+        fs::File,
+        io::Annotate as _,
+    },
 };
 #[cfg(unix)] use std::os::unix::fs::MetadataExt;
 #[cfg(windows)] use {
@@ -39,8 +41,7 @@ use {
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)] Custom(Box<dyn std::error::Error + Send + Sync>),
-    #[error(transparent)] Io(#[from] io::Error),
-    #[error(transparent)] Wheel(#[from] wheel::Error),
+    #[error(transparent)] Io(#[from] wheel::io::Error),
 }
 
 const DEFAULT_ROTATION_CHECK_WAIT: Duration = Duration::from_millis(100);
@@ -113,12 +114,12 @@ impl Chaser {
         let mut current_pos = Pos(0);
         let mut buffer = String::new();
         'skip_to_line: while current_line < self.line {
-            let read_bytes = reader.read_line(&mut buffer).await? as u64;
+            let read_bytes = reader.read_line(&mut buffer).await.at(&self.path)? as u64;
             if read_bytes > 0 {
                 current_pos.0 += read_bytes;
                 current_line.0 += 1;
                 buffer.clear();
-                reader.seek(SeekFrom::Start(current_pos.0)).await?;
+                reader.seek(SeekFrom::Start(current_pos.0)).await.at(&self.path)?;
             } else {
                 break 'skip_to_line;
             }
@@ -140,7 +141,7 @@ fn chase<'a, 'b: 'a, 'c: 'a, 'd: 'a, Fut: Future<Output = bool> + Send>(running:
     Box::pin(async move {
         'reading: loop {
             'read_to_eof: loop {
-                let bytes_read = running.reader.read_line(&mut running.buffer).await?;
+                let bytes_read = running.reader.read_line(&mut running.buffer).await.at(&running.chaser.path)?;
                 if bytes_read > 0 {
                     if !f(running.buffer.trim_end_matches('\n')).await {
                         return Ok(())
@@ -148,7 +149,7 @@ fn chase<'a, 'b: 'a, 'c: 'a, 'd: 'a, Fut: Future<Output = bool> + Send>(running:
                     running.buffer.clear();
                     running.line.0 += 1;
                     running.pos.0 += bytes_read as u64;
-                    running.reader.seek(SeekFrom::Start(running.pos.0)).await?;
+                    running.reader.seek(SeekFrom::Start(running.pos.0)).await.at(&running.chaser.path)?;
                 } else {
                     break 'read_to_eof // no bytes read -> EOF
                 }
@@ -183,7 +184,7 @@ fn chase<'a, 'b: 'a, 'c: 'a, 'd: 'a, Fut: Future<Output = bool> + Send>(running:
     })
 }
 
-fn check_rotation_status(running: &mut Chasing<'_>) -> impl Future<Output = wheel::Result<RotationStatus>> {
+fn check_rotation_status(running: &mut Chasing<'_>) -> impl Future<Output = wheel::io::Result<RotationStatus>> {
     let path = running.chaser.path.clone();
     let running_file_id = running.file_id;
     async move {
@@ -208,13 +209,13 @@ async fn try_until_success<T, E, Fut: Future<Output = Result<T, E>>>(mut f: impl
 }
 
 #[cfg(unix)]
-async fn get_file_id(file: &File) -> wheel::Result<FileId> {
+async fn get_file_id(file: &File) -> wheel::io::Result<FileId> {
     let meta = file.metadata().await?;
     Ok(FileId(meta.ino()))
 }
 
 #[cfg(windows)]
-async fn get_file_id(file: &File) -> wheel::Result<FileId> {
+async fn get_file_id(file: &File) -> wheel::io::Result<FileId> {
     let mut file_id_info = MaybeUninit::uninit();
     // SAFETY: GetFileInformationByHandleEx does not specify safety criteria
     unsafe {
